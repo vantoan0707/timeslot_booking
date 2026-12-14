@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SHORT_DAY, addDays, hhmm, sameDay, startOfWeek } from "../time";
 
 export type CalKind = "admin" | "accepted" | "declined" | "guest" | "final";
@@ -28,6 +28,22 @@ export default function WeekCalendar({ weekStart, onWeek, items, selectedId, onS
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const [draft, setDraft] = useState<{ day: number; a: number; b: number; y0: number; moved: boolean } | null>(null);
   const today = new Date();
+
+  // --- touch: a swipe scrolls the calendar; press and hold, then drag, creates a slot ---
+  const scroller = useRef<HTMLDivElement>(null);
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const touchDrag = useRef(false);
+  useEffect(() => {
+    const el = scroller.current;
+    const stopScroll = (e: TouchEvent) => { if (touchDrag.current) e.preventDefault(); };
+    el?.addEventListener("touchmove", stopScroll, { passive: false }); // must be registered before the touch starts
+    return () => el?.removeEventListener("touchmove", stopScroll);
+  }, []);
+  const endTouch = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+    touchDrag.current = false;
+  };
 
   // --- resizing a slot by its top / bottom edge ---
   const [rs, setRs] = useState<{ id: number; s: number; e: number } | null>(null);
@@ -73,17 +89,26 @@ export default function WeekCalendar({ weekStart, onWeek, items, selectedId, onS
     if (!onCreate || e.button !== 0) return; // left button / touch only
     const m = minuteAt(e);
     if (isWorkDay(days[day]) && m >= BS && m < BE) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setDraft({ day, a: m, b: m, y0: e.clientY, moved: false });
-    onSelect(null);
+    const el = e.currentTarget, { pointerId, clientX: x, clientY: y } = e;
+    const start = () => {
+      el.setPointerCapture(pointerId);
+      setDraft({ day, a: m, b: m, y0: y, moved: false });
+      onSelect(null);
+    };
+    if (e.pointerType !== "touch") return start();
+    endTouch();
+    hold.current = { x, y, timer: window.setTimeout(() => { touchDrag.current = true; navigator.vibrate?.(20); start(); }, 350) };
   };
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    const h = hold.current;
+    if (h && !touchDrag.current && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 8) endTouch(); // it is a swipe
     if (!draft) return;
     let b = minuteAt(e);
     if (isWorkDay(days[draft.day])) b = draft.a < BS ? Math.min(b, BS - 30) : Math.max(b, BE);
     setDraft({ ...draft, b, moved: draft.moved || Math.abs(e.clientY - draft.y0) > 6 });
   };
   const up = () => {
+    endTouch();
     if (!draft || !onCreate) return setDraft(null);
     const { a, b, day, moved } = draft;
     setDraft(null);
@@ -103,7 +128,8 @@ export default function WeekCalendar({ weekStart, onWeek, items, selectedId, onS
         <button className="ghost" onClick={() => onWeek(addDays(weekStart, 7))} aria-label="Tuần sau">›</button>
         <b>{label}</b>
       </div>
-      <div className="cal-scroll">
+      {onCreate && <p className="touch-hint">Vuốt để xem cả tuần. Nhấn giữ rồi kéo để tạo khung giờ.</p>}
+      <div className="cal-scroll" ref={scroller}>
         <div className="cal-in">
           <div className="cal-head">
             <span />
@@ -121,7 +147,8 @@ export default function WeekCalendar({ weekStart, onWeek, items, selectedId, onS
               <div
                 key={+d}
                 className={`col${onCreate ? " edit" : ""}`}
-                onPointerDown={down(i)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDraft(null)}
+                onPointerDown={down(i)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { endTouch(); setDraft(null); }}
+                onContextMenu={(e) => e.preventDefault()}
               >
                 {isWorkDay(d) && (
                   <div className="work" style={{ top: (BS - H0 * 60) * PPM, height: (BE - BS) * PPM }} onPointerDown={(ev) => ev.stopPropagation()}>

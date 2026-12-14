@@ -157,3 +157,15 @@ button.link { border: 0; background: none; padding: 0; text-decoration: underlin
 .quiz { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; background: #fff8ef; border: 1px solid #ecd9bd; border-radius: 14px; padding: 16px; }
 .quiz b { font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 20px; }
 .quiz .actions { justify-content: center; }
+
+/* ---- Phones ---- */
+.col.edit { touch-action: manipulation; -webkit-user-select: none; -webkit-touch-callout: none; }
+.axis, .cal-head > span:first-child { position: sticky; left: 0; z-index: 5; background: #fffdf9; } /* hours stay visible while swiping */
+.touch-hint { display: none; margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
+@media (pointer: coarse) { .touch-hint { display: block; } }
+@media (max-width: 600px) {
+  main { padding: 8px 8px 40px; }
+  .panel { padding: 14px 10px; }
+  .cal-scroll::-webkit-scrollbar { height: 8px; }
+  .cal-scroll::-webkit-scrollbar-thumb { background: #c9b497; border-radius: 4px; }
+}
