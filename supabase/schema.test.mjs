@@ -16,6 +16,7 @@ async function setup() {
   await db.exec(schema);
   await db.exec(schema); // re-running must be safe
   const key = (await db.query("select value from app_config where key='admin_key'")).rows[0].value;
+  await db.exec("insert into app_config values ('guest_answer', 'coa')");
   await db.exec("set role anon");
   const rpc = async (fn, ...args) =>
     (await db.query(`select ${fn}(${args.map((_, i) => "$" + (i + 1)).join(",")}) r`, args)).rows[0].r;
@@ -44,6 +45,21 @@ test("admin login: wrong password gives nothing, and guessing gets locked out", 
   assert.ok((await rpc("admin_login", key)).organizerToken);
 });
 
+test("guest must answer the question; a wrong answer means waiting, without locking the admin", async () => {
+  const { db, rpc, key } = await setup();
+  const { id } = await rpc("create_event", "t", "", "An", key);
+  await assert.rejects(db.query("select join_event($1, 'x')", [id]), /does not exist/); // old no-question version is gone
+  for (const bad of ["khum", null]) {
+    const r = await rpc("join_event", id, "Mai Linh", bad);
+    assert.ok(r.error && !r.participantId);
+  }
+  assert.match((await rpc("join_event", id, "Mai Linh", "coa")).error, /đợi 5 phút/);
+  assert.equal((await rpc("get_event", id)).guestName, null);
+  assert.ok((await rpc("admin_login", key)).organizerToken);
+  await db.exec("reset role; update login_failures set at = at - interval '6 minutes'; set role anon");
+  assert.ok((await rpc("join_event", id, "Mai Linh", "coa")).participantId);
+});
+
 test("create, propose, respond, resize, finalize", async () => {
   const { rpc, key } = await setup();
   assert.equal((await rpc("current_event")).id, null);
@@ -53,8 +69,8 @@ test("create, propose, respond, resize, finalize", async () => {
   const { id, organizerToken: tok } = await rpc("create_event", "Đi chơi", "", "An", key);
   assert.equal((await rpc("current_event")).id, id);
   assert.deepEqual(await rpc("admin_login", key), { id, organizerToken: tok });
-  const { participantId: pid } = await rpc("join_event", id, "Mai Linh");
-  await assert.rejects(rpc("join_event", id, "Chi"), /đã có người/);
+  const { participantId: pid } = await rpc("join_event", id, "Mai Linh", "coa");
+  assert.equal((await rpc("join_event", id, "Mai Linh", "coa")).participantId, pid, "another device gets the same guest");
 
   await assert.rejects(rpc("add_slot", id, t0, t0 + H, null, null), /chưa tham gia/);
   await assert.rejects(rpc("add_slot", id, t0, t0 + H, "nope", "nope"), /chưa tham gia/);
@@ -93,4 +109,18 @@ test("create, propose, respond, resize, finalize", async () => {
   await rpc("finalize_slot", id, null, tok, null);
   await rpc("delete_slot", id, g1, null, pid);
   assert.equal((await rpc("get_event", id)).slots.length, 2);
+
+  // reset: the guest's answers and slots go, the organizer's proposals stay
+  await rpc("add_slot", id, t0 + 24 * H, t0 + 26 * H, null, pid);
+  await rpc("respond_slot", id, s1, "accepted", null, pid);
+  await rpc("comment_slot", id, s1, "test", null, pid);
+  await rpc("finalize_slot", id, s1, tok, null);
+  await assert.rejects(rpc("reset_guest", id, pid), /người tạo/);
+  await assert.rejects(rpc("reset_guest", id, null), /người tạo/);
+  assert.equal((await rpc("check_guest", id, pid)).valid, true);
+  await rpc("reset_guest", id, tok);
+  assert.equal((await rpc("check_guest", id, pid)).valid, false);
+  ev = await rpc("get_event", id);
+  assert.deepEqual([ev.guestName, ev.finalizedSlotId], [null, null]);
+  assert.deepEqual(ev.slots.map((s) => [s.by, s.accepted, s.comment]), [["admin", false, null], ["admin", false, null]]);
 });

@@ -37,6 +37,15 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
   }, [id]);
   useEffect(() => { load(); const t = setInterval(load, 10_000); return () => clearInterval(t); }, [load]);
 
+  // A stored guest id stops working after the organizer resets: forget it so the question is asked again.
+  const hasGuest = !!ev?.guestName;
+  useEffect(() => {
+    if (token || !pid) return;
+    api.checkGuest(id, pid).then((r) => {
+      if (!r.valid) { localStorage.removeItem(`pid:${id}`); setPid(null); }
+    }).catch(() => {});
+  }, [id, token, pid, hasGuest]);
+
   if (err) return <div className="card error">{err}</div>;
   if (!ev) return <div className="card">Đang tải…</div>;
 
@@ -48,10 +57,10 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
     setNotice("");
     try { await fn(); await load(); } catch (x) { setNotice((x as Error).message); }
   }
-  async function join(e: React.FormEvent) {
-    e.preventDefault();
+  async function join(answer: "coa" | "khum") {
+    setNotice("");
     try {
-      const r = await api.join(id, GUEST_NAME);
+      const r = await api.join(id, GUEST_NAME, answer);
       localStorage.setItem(`pid:${id}`, r.participantId);
       setPid(r.participantId);
       load();
@@ -110,14 +119,18 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
       )}
 
       {!role ? (
-        ev.guestName ? <div className="card">Buổi hẹn này đã có người tham gia.</div> : (
-          <form className="card invite" onSubmit={join}>
+          <div className="card invite">
             <h2 style={{ margin: 0 }}>Chào {GUEST}</h2>
             <Invite from={ev.organizerName} />
-            <button className="primary" autoFocus>Xem các khung giờ</button>
-            {notice && <p className="error">{notice}</p>}
-          </form>
-        )
+            <div className="quiz">
+              <b>Chị Linh có ăn mỡ hành không?</b>
+              <div className="actions">
+                <button type="button" className="primary" onClick={() => join("coa")}>Cóa</button>
+                <button type="button" onClick={() => join("khum")}>Khumm</button>
+              </div>
+            </div>
+            {notice && <p className="error" role="alert">{notice}</p>}
+          </div>
       ) : (
         <>
         {role === "guest" && <section className="panel invite-box"><div className="eyebrow">Lời nhắn từ {ev.organizerName}</div><Invite from={ev.organizerName} /></section>}
@@ -196,7 +209,15 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
         </>
       )}
       {mode === "admin" && (
-        <div><button onClick={() => { localStorage.removeItem(`admin:${id}`); location.reload(); }}>Đăng xuất</button></div>
+        <div className="actions">
+          <button onClick={() => {
+            if (confirm(`Xoá mọi câu trả lời, lời nhắn và khung giờ của ${GUEST}? Khung giờ bạn đề xuất vẫn giữ lại.`)) {
+              setSel(null);
+              run(() => api.resetGuest(id, auth));
+            }
+          }}>Đặt lại người được mời</button>
+          <button onClick={() => { localStorage.removeItem(`admin:${id}`); location.reload(); }}>Đăng xuất</button>
+        </div>
       )}
     </div>
   );

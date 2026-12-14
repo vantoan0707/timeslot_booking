@@ -38,6 +38,9 @@ create table if not exists login_failures (at timestamptz not null default clock
 alter table login_failures enable row level security;
 revoke all on login_failures from anon, authenticated;
 
+-- phân biệt lần sai của admin (mật khẩu) và của người được mời (câu hỏi xác minh)
+alter table login_failures add column if not exists kind text not null default 'admin';
+
 -- lời nhắn của người được mời trên một khung giờ đã trả lời
 alter table slots add column if not exists comment text;
 
@@ -112,7 +115,7 @@ declare v_real text;
 begin
   select value into v_real from app_config where key = 'admin_key' for update; -- xử lý từng lần thử một
   delete from login_failures where at < clock_timestamp() - interval '15 minutes';
-  if (select count(*) from login_failures) >= 10 then
+  if (select count(*) from login_failures where kind = 'admin') >= 10 then
     return 'Sai quá nhiều lần, thử lại sau 15 phút';
   end if;
   if p_password is distinct from v_real then
@@ -174,17 +177,40 @@ begin
       from slots s where s.event_id = ev.id), '[]'::json));
 end $$;
 
-create or replace function join_event(p_id text, p_name text) returns json
+-- Người được mời phải trả lời đúng câu hỏi xác minh. Đáp án nằm trong app_config ('coa' hoặc 'khum'):
+--   insert into app_config values ('guest_answer', 'coa')
+--   on conflict (key) do update set value = excluded.value;
+-- Đúng thì thiết bị / trình duyệt nào cũng vào cùng một vai. Sai thì phải đợi 5 phút.
+drop function if exists join_event(text, text); -- bản cũ không hỏi gì, không được để lại
+create or replace function join_event(p_id text, p_name text, p_answer text) returns json
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   ev events := lock_event(p_id);
-  v_pid text := replace(gen_random_uuid()::text, '-', '');
+  v_answer text := (select value from app_config where key = 'guest_answer');
+  v_pid text;
 begin
   if coalesce(trim(p_name), '') = '' then raise exception 'Thiếu tên'; end if;
-  if exists (select 1 from guests where event_id = ev.id) then raise exception 'Buổi hẹn đã có người tham gia'; end if;
-  insert into guests (id, event_id, name) values (v_pid, ev.id, left(trim(p_name), 40));
+  if v_answer is null then return json_build_object('error', 'Chưa đặt đáp án cho câu hỏi xác minh'); end if;
+  if exists (select 1 from login_failures where kind = 'guest' and at > clock_timestamp() - interval '5 minutes') then
+    return json_build_object('error', 'Vừa có câu trả lời sai, đợi 5 phút rồi thử lại nha');
+  end if;
+  if p_answer is distinct from v_answer then
+    insert into login_failures (kind) values ('guest');
+    return json_build_object('error', 'Hông đúng rồi, 5 phút nữa thử lại nha');
+  end if;
+  select id into v_pid from guests where event_id = ev.id;
+  if v_pid is null then
+    v_pid := replace(gen_random_uuid()::text, '-', '');
+    insert into guests (id, event_id, name) values (v_pid, ev.id, left(trim(p_name), 40));
+  end if;
   return json_build_object('participantId', v_pid);
 end $$;
+
+-- Mã lưu trong trình duyệt còn dùng được không (hết hiệu lực sau khi admin đặt lại).
+create or replace function check_guest(p_id text, p_pid text) returns json
+language sql security definer set search_path = public, pg_temp as $$
+  select json_build_object('valid', exists (select 1 from guests where event_id = p_id and id = p_pid));
+$$;
 
 create or replace function add_slot(p_id text, p_start bigint, p_end bigint, p_token text default null, p_pid text default null)
 returns json language plpgsql security definer set search_path = public, pg_temp as $$
@@ -264,6 +290,20 @@ begin
   return json_build_object('ok', true);
 end $$;
 
+-- Admin xoá mọi thứ phía người được mời (dùng sau khi test); khung giờ admin đề xuất được giữ lại.
+create or replace function reset_guest(p_id text, p_token text) returns json
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare ev events := lock_event(p_id);
+begin
+  if p_token is distinct from ev.organizer_token then raise exception 'Chỉ người tạo mới đặt lại được'; end if;
+  update events set finalized_slot_id = null where id = ev.id;
+  delete from slots where event_id = ev.id and author = 'guest';
+  update slots set accepted = false, declined = false, comment = null where event_id = ev.id;
+  delete from guests where event_id = ev.id;
+  delete from login_failures where kind = 'guest';
+  return json_build_object('ok', true);
+end $$;
+
 create or replace function finalize_slot(p_id text, p_sid bigint, p_token text default null, p_pid text default null)
 returns json language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -286,10 +326,10 @@ revoke execute on function lock_event(text), role_of(events, text, text),
   from public, anon, authenticated;
 
 grant execute on function admin_login(text), create_event(text, text, text, text), current_event(), get_event(text),
-  join_event(text, text), add_slot(text, bigint, bigint, text, text),
+  join_event(text, text, text), check_guest(text, text), add_slot(text, bigint, bigint, text, text),
   update_slot(text, bigint, bigint, bigint, text, text), delete_slot(text, bigint, text, text),
   respond_slot(text, bigint, text, text, text), finalize_slot(text, bigint, text, text),
-  comment_slot(text, bigint, text, text, text)
+  comment_slot(text, bigint, text, text, text), reset_guest(text, text)
   to anon, authenticated;
 
 notify pgrst, 'reload schema';

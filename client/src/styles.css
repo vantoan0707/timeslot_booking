@@ -152,3 +152,8 @@ button.link { border: 0; background: none; padding: 0; text-decoration: underlin
 .notes { background: #fff8ef; border: 1px solid #ecd9bd; border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
 .notes blockquote { margin: 0; border-left: 3px solid var(--accent); padding-left: 12px; }
 .notes blockquote p { margin: 0 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---- Verification question ---- */
+.quiz { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; background: #fff8ef; border: 1px solid #ecd9bd; border-radius: 14px; padding: 16px; }
+.quiz b { font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 20px; }
+.quiz .actions { justify-content: center; }

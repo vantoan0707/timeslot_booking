@@ -37,7 +37,9 @@ export const api = {
     guarded<{ id: string | null; organizerToken: string | null }>("admin_login", { p_password: password.trim() }),
   current: () => rpc<{ id: string | null }>("current_event"),
   getEvent: (id: string) => rpc<EventData>("get_event", { p_id: id }),
-  join: (id: string, name: string) => rpc<{ participantId: string }>("join_event", { p_id: id, p_name: name }),
+  join: (id: string, name: string, answer: "coa" | "khum") =>
+    guarded<{ participantId: string }>("join_event", { p_id: id, p_name: name, p_answer: answer }),
+  checkGuest: (id: string, pid: string) => rpc<{ valid: boolean }>("check_guest", { p_id: id, p_pid: pid }),
   addSlot: (id: string, start: number, end: number, a: Auth) =>
     rpc("add_slot", { p_id: id, p_start: start, p_end: end, ...who(a) }),
   updateSlot: (id: string, sid: number, start: number, end: number, a: Auth) =>
@@ -47,5 +49,6 @@ export const api = {
     rpc("respond_slot", { p_id: id, p_sid: sid, p_status: status, ...who(a) }),
   comment: (id: string, sid: number, text: string, a: Auth) =>
     rpc("comment_slot", { p_id: id, p_sid: sid, p_comment: text, ...who(a) }),
+  resetGuest: (id: string, a: Auth) => rpc("reset_guest", { p_id: id, p_token: a.token ?? null }),
   finalize: (id: string, slotId: number | null, a: Auth) => rpc("finalize_slot", { p_id: id, p_sid: slotId, ...who(a) }),
 };
