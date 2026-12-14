@@ -1,0 +1,4 @@
+node_modules
+_backup_express
+server
+.env*.local
