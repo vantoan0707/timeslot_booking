@@ -176,7 +176,7 @@ button.link { border: 0; background: none; padding: 0; text-decoration: underlin
 :root { --bg: #fff4f6; --ink: #4a3550; --muted: #8b7592; --line: #f3d9e3; --accent: #ee5d94; --accent-ink: #b8366f; --paper: #fff;
   --pink: #ffd6e5; --peach: #ffe3cf; --butter: #fff0b3; --mint: #c9f2e0; --lav: #e6dcff;
   font-family: Nunito, system-ui, sans-serif; }
-body { background: var(--bg) radial-gradient(circle at 12% 8%, #ffe8f0 0, transparent 38%), radial-gradient(circle at 92% 20%, #e9e0ff 0, transparent 34%), radial-gradient(circle at 50% 100%, #d9f5ea 0, transparent 40%); background-attachment: fixed; }
+body { background-color: #ffe9f1; background-image: radial-gradient(circle at 10% 6%, #ffd0e2 0, transparent 40%), radial-gradient(circle at 92% 18%, #e2d6ff 0, transparent 38%), radial-gradient(circle at 50% 100%, #c9f2e0 0, transparent 42%); background-attachment: fixed; min-height: 100vh; }
 h1, h2, .day, .cal-title, .cal-nav b, .quiz b, .invite-box p:first-of-type { font-family: "Baloo 2", Nunito, sans-serif; font-weight: 700; }
 .card, .panel { border: 2px solid var(--line); border-radius: 28px; box-shadow: 0 6px 0 #f6dbe6; }
 input, select, textarea { border: 2px solid var(--line); border-radius: 14px; background: #fffafc; }
