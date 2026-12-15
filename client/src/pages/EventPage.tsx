@@ -74,10 +74,10 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
 
   const items: CalItem[] = ev.slots.map((s) => {
     const final = s.id === ev.finalizedSlotId;
-    if (s.by === "gbusy") return { id: s.id, start: s.start, end: s.end, mine: role === "guest", kind: "gbusy", label: role === "guest" ? "Mình bận" : "Chị Mai Linh bận" };
+    if (s.by === "gbusy") return { id: s.id, start: s.start, end: s.end, mine: role === "guest", kind: "gbusy", label: role === "guest" ? "Chị bận" : "Chị Mai Linh bận" };
     if (s.by === "busy") return { id: s.id, start: s.start, end: s.end, mine: role === "admin", kind: "busy", label: "Bận" };
     if (s.by === "admin") return { id: s.id, start: s.start, end: s.end, mine: role === "admin", kind: final ? "final" : s.declined ? "declined" : s.accepted ? "accepted" : "admin", label: (s.activity ? s.activity + " · " : "") + (final ? "Đã chốt" : s.declined ? "Bị từ chối ✕" : s.accepted ? "Đã đồng ý ✓" : "Đề xuất") + (s.comment ? " · có lời nhắn" : "") };
-    return { id: s.id, start: s.start, end: s.end, mine: role === "guest", kind: final ? "final" : "guest", label: final ? "Đã chốt" : role === "guest" ? "Mình rảnh" : "Chị Mai Linh rảnh" };
+    return { id: s.id, start: s.start, end: s.end, mine: role === "guest", kind: final ? "final" : "guest", label: final ? "Đã chốt" : role === "guest" ? "Chị rảnh" : "Chị Mai Linh rảnh" };
   });
   const picked = ev.slots.find((s) => s.id === sel);
   const finalSlot = ev.slots.find((s) => s.id === ev.finalizedSlotId);
@@ -92,7 +92,7 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
         <div className="pills">
           <span className="pill">{ev.organizerName}{role === "admin" ? " (bạn, người tạo)" : " · người tạo"}</span>
           {ev.guestName
-            ? <span className="pill">{GUEST}{role === "guest" ? " (bạn)" : ""}</span>
+            ? <span className="pill">{GUEST}</span>
             : <span className="pill dashed">Đang chờ {GUEST} vào xem</span>}
         </div>
       </header>
@@ -145,7 +145,7 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
             <div className="steps">
               {(role === "admin"
                 ? ["Kéo thả trên lịch để thêm khung giờ bạn có thể đi.", `${GUEST[0].toUpperCase() + GUEST.slice(1)} sẽ chọn một khung giờ hoặc đề xuất lại.`]
-                : ["Nhấp vào khung giờ màu cam, rồi trả lời Cóa hoặc Khum.", `Chưa khung nào hợp? Kéo thả trên lịch để cho ${ev.organizerName} biết giờ chị rảnh.`]
+                : ["Nhấp vào khung giờ màu vàng, rồi trả lời Cóa hoặc Khum.", `Chưa khung nào hợp? Kéo thả trên lịch để cho ${ev.organizerName} biết giờ chị rảnh.`]
               ).map((t, i) => (
                 <div className="step" key={i}><span className="num">{i + 1}</span><span>{t}</span></div>
               ))}
@@ -156,9 +156,9 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
             <span><i className="k accepted" />Đã đồng ý</span>
             <span><i className="k declined" />Bị từ chối</span>
             {ev.slots.some((x) => x.by === "busy") && <span><i className="k busy" />Giờ {role === "admin" ? "bạn" : ev.organizerName} bận</span>}
-            {ev.slots.some((x) => x.by === "gbusy") && <span><i className="k gbusy" />Giờ {role === "guest" ? "bạn" : GUEST} bận</span>}
+            {ev.slots.some((x) => x.by === "gbusy") && <span><i className="k gbusy" />Giờ {role === "guest" ? "chị" : GUEST} bận</span>}
             <span><i className="k closed" />Giờ làm việc (T2–T6, 9:00–18:00), không đặt được</span>
-            <span><i className="k guest" />Giờ {role === "guest" ? "bạn" : other} rảnh</span>
+            <span><i className="k guest" />Giờ {role === "guest" ? "chị" : other} rảnh</span>
           </div>
           {role && !locked && (
             <div className="modes" role="group" aria-label="Kiểu khung giờ khi kéo">
