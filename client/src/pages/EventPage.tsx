@@ -21,6 +21,7 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
   const [week, setWeek] = useState(() => startOfWeek(new Date()));
   const [sel, setSel] = useState<number | null>(null);
   const [copied, setCopied] = useState("");
+  const [busyMode, setBusyMode] = useState(false); // drag marks busy time instead of proposing / free time
   const weekInit = useRef(false);
   const auth = useMemo(() => ({ token, pid }), [token, pid]);
 
@@ -73,7 +74,9 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
 
   const items: CalItem[] = ev.slots.map((s) => {
     const final = s.id === ev.finalizedSlotId;
-    if (s.by === "admin") return { id: s.id, start: s.start, end: s.end, mine: role === "admin", kind: final ? "final" : s.declined ? "declined" : s.accepted ? "accepted" : "admin", label: (final ? "Đã chốt" : s.declined ? "Bị từ chối ✕" : s.accepted ? "Đã đồng ý ✓" : "Đề xuất") + (s.comment ? " · có lời nhắn" : "") };
+    if (s.by === "gbusy") return { id: s.id, start: s.start, end: s.end, mine: role === "guest", kind: "gbusy", label: role === "guest" ? "Mình bận" : "Chị Mai Linh bận" };
+    if (s.by === "busy") return { id: s.id, start: s.start, end: s.end, mine: role === "admin", kind: "busy", label: "Bận" };
+    if (s.by === "admin") return { id: s.id, start: s.start, end: s.end, mine: role === "admin", kind: final ? "final" : s.declined ? "declined" : s.accepted ? "accepted" : "admin", label: (s.activity ? s.activity + " · " : "") + (final ? "Đã chốt" : s.declined ? "Bị từ chối ✕" : s.accepted ? "Đã đồng ý ✓" : "Đề xuất") + (s.comment ? " · có lời nhắn" : "") };
     return { id: s.id, start: s.start, end: s.end, mine: role === "guest", kind: final ? "final" : "guest", label: final ? "Đã chốt" : role === "guest" ? "Mình rảnh" : "Chị Mai Linh rảnh" };
   });
   const picked = ev.slots.find((s) => s.id === sel);
@@ -152,31 +155,42 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
             <span><i className="k admin" />Đề xuất của {role === "admin" ? "bạn" : ev.organizerName}</span>
             <span><i className="k accepted" />Đã đồng ý</span>
             <span><i className="k declined" />Bị từ chối</span>
+            {ev.slots.some((x) => x.by === "busy") && <span><i className="k busy" />Giờ {role === "admin" ? "bạn" : ev.organizerName} bận</span>}
+            {ev.slots.some((x) => x.by === "gbusy") && <span><i className="k gbusy" />Giờ {role === "guest" ? "bạn" : GUEST} bận</span>}
             <span><i className="k closed" />Giờ làm việc (T2–T6, 9:00–18:00), không đặt được</span>
             <span><i className="k guest" />Giờ {role === "guest" ? "bạn" : other} rảnh</span>
           </div>
+          {role && !locked && (
+            <div className="modes" role="group" aria-label="Kiểu khung giờ khi kéo">
+              <button className={busyMode ? "" : "primary"} onClick={() => setBusyMode(false)}>{role === "admin" ? "Kéo để đề xuất giờ" : "Kéo để báo giờ rảnh"}</button>
+              <button className={busyMode ? "primary" : ""} onClick={() => setBusyMode(true)}>{role === "admin" ? "Kéo để đánh dấu giờ bận" : "Kéo để báo giờ bận"}</button>
+            </div>
+          )}
           {notice && <p className="error" role="alert">{notice}</p>}
           {picked && !locked && role === "admin" && (
-            <div className="pick">
-              <div><b>{fmtSlot(picked.start, picked.end).day}</b> · {fmtSlot(picked.start, picked.end).time}<br />
-                <span className="muted">
-                  {picked.by === "admin" ? "Bạn đề xuất" : `${GUEST} rảnh`}
-                  {picked.by === "admin" && (picked.declined ? ` · ${GUEST} đã từ chối` : picked.accepted ? " · đã được đồng ý" : " · chưa được trả lời")}
-                </span></div>
-              <div className="actions">
-                {(picked.by === "guest" || picked.accepted) && (
-                  <button className="primary" onClick={() => run(() => api.finalize(id, picked.id, auth))}>Chốt khung giờ này</button>
-                )}
-                {picked.by === "admin" && (
-                  <button onClick={() => run(async () => { await api.deleteSlot(id, picked.id, auth); setSel(null); })}>Xoá</button>
-                )}
-              </div>
-            </div>
+            <SlotDialog
+              key={picked.id}
+              variant="admin"
+              from={ev.organizerName}
+              day={fmtSlot(picked.start, picked.end).day}
+              time={fmtSlot(picked.start, picked.end).time}
+              status={picked.declined ? "declined" : picked.accepted ? "accepted" : "pending"}
+              info={picked.by === "gbusy" ? `${GUEST} bận vào giờ này.` : picked.by === "busy" ? "Giờ này bạn bận, chị Linh sẽ không đề xuất được vào đây." : picked.by === "guest" ? `${GUEST} rảnh vào giờ này.` : picked.declined ? `${GUEST} đã từ chối khung giờ này.` : picked.accepted ? `${GUEST} đã đồng ý khung giờ này.` : `Bạn đề xuất, ${GUEST} chưa trả lời.`}
+              comment={picked.comment}
+              details={picked.by === "admin" ? picked : undefined}
+              onSaveDetails={picked.by === "admin" ? async (d) => { await api.setDetails(id, picked.id, d, auth); await load(); } : undefined}
+              onYes={() => {}} onNo={() => {}}
+              onClose={() => setSel(null)}
+              onFinalize={picked.by === "guest" || (picked.by === "admin" && picked.accepted) ? () => { setSel(null); run(() => api.finalize(id, picked.id, auth)); } : undefined}
+              onDelete={picked.by === "admin" || picked.by === "busy" ? () => { setSel(null); run(() => api.deleteSlot(id, picked.id, auth)); } : undefined}
+            />
           )}
           {picked && !locked && role === "guest" && (
             <SlotDialog
               key={picked.id}
               variant={picked.by === "admin" ? "respond" : "own"}
+              details={picked.by === "admin" ? picked : undefined}
+              info={picked.by === "gbusy" ? `Giờ này chị bận nên ${ev.organizerName} sẽ không đề xuất vào đây.` : undefined}
               from={ev.organizerName}
               onDelete={() => { setSel(null); run(() => api.deleteSlot(id, picked.id, auth)); }}
               day={fmtSlot(picked.start, picked.end).day}
@@ -201,8 +215,8 @@ export default function EventPage({ eventId, mode }: { eventId?: string; mode?: 
             </div>
           )}
           <WeekCalendar
-            weekStart={week} onWeek={setWeek} items={items} selectedId={sel} onSelect={setSel}
-            onCreate={locked ? undefined : (s, e) => run(() => api.addSlot(id, s, e, auth))}
+            weekStart={week} onWeek={setWeek} items={items} selectedId={sel} onSelect={(i) => setSel(i != null && role !== "admin" && ev.slots.find((x) => x.id === i)?.by === "busy" ? null : i)}
+            onCreate={locked ? undefined : (s, e) => run(() => busyMode ? api.addBusy(id, s, e, auth) : api.addSlot(id, s, e, auth))}
             onResize={locked ? undefined : (sid, s, e) => run(() => api.updateSlot(id, sid, s, e, auth))}
           />
         </section>

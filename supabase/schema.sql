@@ -28,10 +28,14 @@ create table if not exists slots (
   event_id text not null references events(id) on delete cascade,
   start_ms bigint not null,
   end_ms bigint not null,
-  author text not null check (author in ('admin', 'guest')),
+  author text not null,
   accepted boolean not null default false,
   declined boolean not null default false
 );
+
+-- 'busy' / 'gbusy' = giờ bận của người tạo / của người được mời (khoá, không ai đề xuất được vào đó)
+alter table slots drop constraint if exists slots_author_check;
+alter table slots add constraint slots_author_check check (author in ('admin', 'guest', 'busy', 'gbusy'));
 
 -- các lần nhập sai mật khẩu, để chặn dò mật khẩu
 create table if not exists login_failures (at timestamptz not null default clock_timestamp());
@@ -43,6 +47,11 @@ alter table login_failures add column if not exists kind text not null default '
 
 -- lời nhắn của người được mời trên một khung giờ đã trả lời
 alter table slots add column if not exists comment text;
+
+-- chi tiết do người tạo nhập cho khung giờ đề xuất: địa điểm, hoạt động, ghi chú
+alter table slots add column if not exists place text;
+alter table slots add column if not exists activity text;
+alter table slots add column if not exists note text;
 
 alter table app_config enable row level security;
 alter table events enable row level security;
@@ -104,6 +113,14 @@ begin
   if exists (select 1 from slots where event_id = p_event_id and author = p_role
              and id is distinct from p_self and start_ms < p_end and end_ms > p_start) then
     raise exception 'Trùng với khung giờ bạn đã tạo';
+  end if;
+  if p_role in ('busy', 'gbusy') and exists (select 1 from slots where event_id = p_event_id and author in ('admin', 'guest')
+                                             and start_ms < p_end and end_ms > p_start) then
+    raise exception 'Đang có khung giờ đề xuất ở đây, hãy xoá nó trước';
+  end if;
+  if p_role in ('admin', 'guest') and exists (select 1 from slots where event_id = p_event_id and author in ('busy', 'gbusy')
+                                              and start_ms < p_end and end_ms > p_start) then
+    raise exception 'Giờ này có người bận';
   end if;
 end $$;
 
@@ -173,7 +190,8 @@ begin
     'finalizedSlotId', ev.finalized_slot_id,
     'slots', coalesce((select json_agg(json_build_object(
         'id', s.id, 'start', s.start_ms, 'end', s.end_ms, 'by', s.author,
-        'accepted', s.accepted, 'declined', s.declined, 'comment', s.comment) order by s.start_ms)
+        'accepted', s.accepted, 'declined', s.declined, 'comment', s.comment,
+        'place', s.place, 'activity', s.activity, 'note', s.note) order by s.start_ms)
       from slots s where s.event_id = ev.id), '[]'::json));
 end $$;
 
@@ -228,6 +246,41 @@ begin
   return json_build_object('id', v_sid);
 end $$;
 
+-- Đánh dấu giờ mình bận (người tạo hoặc người được mời).
+drop function if exists add_busy(text, bigint, bigint, text);
+create or replace function add_busy(p_id text, p_start bigint, p_end bigint, p_token text default null, p_pid text default null)
+returns json language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  ev events := lock_event(p_id);
+  v_role text := role_of(ev, p_token, p_pid);
+  v_author text := case v_role when 'admin' then 'busy' when 'guest' then 'gbusy' end;
+  v_sid bigint;
+begin
+  if v_author is null then raise exception 'Bạn chưa tham gia buổi hẹn này'; end if;
+  if ev.finalized_slot_id is not null then raise exception 'Đã chốt giờ, hãy huỷ chốt để sửa'; end if;
+  perform check_range(ev.id, v_author, p_start, p_end, null);
+  if (select count(*) from slots where event_id = ev.id and author = v_author) >= 100 then
+    raise exception 'Đã đạt giới hạn số khung giờ';
+  end if;
+  insert into slots (event_id, start_ms, end_ms, author) values (ev.id, p_start, p_end, v_author) returning id into v_sid;
+  return json_build_object('id', v_sid);
+end $$;
+
+-- Chỉ người tạo nhập chi tiết cho khung giờ mình đề xuất; người được mời chỉ xem.
+create or replace function set_slot_details(p_id text, p_sid bigint, p_place text, p_activity text, p_note text, p_token text default null)
+returns json language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  ev events := lock_event(p_id);
+begin
+  if role_of(ev, p_token, null) <> 'admin' then raise exception 'Chỉ người tạo mới sửa được chi tiết'; end if;
+  if length(p_place) > 200 or length(p_activity) > 200 or length(p_note) > 500 then raise exception 'Nội dung quá dài'; end if;
+  update slots set place = nullif(trim(coalesce(p_place, '')), ''), activity = nullif(trim(coalesce(p_activity, '')), ''),
+                   note = nullif(trim(coalesce(p_note, '')), '')
+  where id = p_sid and event_id = ev.id and author = 'admin';
+  if not found then raise exception 'Không tìm thấy khung giờ đề xuất'; end if;
+  return json_build_object('ok', true);
+end $$;
+
 -- Kéo đổi giờ: chỉ người tạo khung; câu trả lời cũ bị xoá vì giờ đã khác.
 create or replace function update_slot(p_id text, p_sid bigint, p_start bigint, p_end bigint, p_token text default null, p_pid text default null)
 returns json language plpgsql security definer set search_path = public, pg_temp as $$
@@ -239,8 +292,8 @@ begin
   if ev.finalized_slot_id is not null then raise exception 'Đã chốt giờ, hãy huỷ chốt để sửa'; end if;
   select * into s from slots where id = p_sid and event_id = ev.id;
   if not found then raise exception 'Không tìm thấy khung giờ'; end if;
-  if s.author <> v_role then raise exception 'Chỉ người tạo khung giờ mới sửa được'; end if;
-  perform check_range(ev.id, v_role, p_start, p_end, s.id);
+  if not (s.author = v_role or s.author = case v_role when 'admin' then 'busy' when 'guest' then 'gbusy' end) then raise exception 'Chỉ người tạo khung giờ mới sửa được'; end if;
+  perform check_range(ev.id, s.author, p_start, p_end, s.id);
   update slots set start_ms = p_start, end_ms = p_end, accepted = false, declined = false, comment = null where id = s.id;
   return json_build_object('ok', true);
 end $$;
@@ -255,7 +308,7 @@ begin
   if ev.finalized_slot_id is not null then raise exception 'Đã chốt giờ, hãy huỷ chốt để sửa'; end if;
   select * into s from slots where id = p_sid and event_id = ev.id;
   if not found then raise exception 'Không tìm thấy khung giờ'; end if;
-  if s.author <> v_role then raise exception 'Chỉ người tạo khung giờ mới xoá được'; end if;
+  if not (s.author = v_role or s.author = case v_role when 'admin' then 'busy' when 'guest' then 'gbusy' end) then raise exception 'Chỉ người tạo khung giờ mới xoá được'; end if;
   delete from slots where id = s.id;
   return json_build_object('ok', true);
 end $$;
@@ -297,7 +350,7 @@ declare ev events := lock_event(p_id);
 begin
   if p_token is distinct from ev.organizer_token then raise exception 'Chỉ người tạo mới đặt lại được'; end if;
   update events set finalized_slot_id = null where id = ev.id;
-  delete from slots where event_id = ev.id and author = 'guest';
+  delete from slots where event_id = ev.id and author in ('guest', 'gbusy');
   update slots set accepted = false, declined = false, comment = null where event_id = ev.id;
   delete from guests where event_id = ev.id;
   delete from login_failures where kind = 'guest';
@@ -315,6 +368,7 @@ begin
   if p_sid is not null then
     select * into s from slots where id = p_sid and event_id = ev.id;
     if not found then raise exception 'Không tìm thấy khung giờ'; end if;
+    if s.author in ('busy', 'gbusy') then raise exception 'Đây là giờ bận, không chốt được'; end if;
     if s.author = 'admin' and not s.accepted then raise exception 'Bạn ấy chưa đồng ý khung giờ này'; end if;
   end if;
   update events set finalized_slot_id = p_sid where id = ev.id;
@@ -326,7 +380,7 @@ revoke execute on function lock_event(text), role_of(events, text, text),
   from public, anon, authenticated;
 
 grant execute on function admin_login(text), create_event(text, text, text, text), current_event(), get_event(text),
-  join_event(text, text, text), check_guest(text, text), add_slot(text, bigint, bigint, text, text),
+  join_event(text, text, text), check_guest(text, text), add_slot(text, bigint, bigint, text, text), add_busy(text, bigint, bigint, text, text), set_slot_details(text, bigint, text, text, text, text),
   update_slot(text, bigint, bigint, bigint, text, text), delete_slot(text, bigint, text, text),
   respond_slot(text, bigint, text, text, text), finalize_slot(text, bigint, text, text),
   comment_slot(text, bigint, text, text, text), reset_guest(text, text)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SHORT_DAY, addDays, hhmm, sameDay, startOfWeek } from "../time";
 
-export type CalKind = "admin" | "accepted" | "declined" | "guest" | "final";
+export type CalKind = "admin" | "accepted" | "declined" | "guest" | "final" | "busy" | "gbusy";
 export interface CalItem { id: number; start: number; end: number; kind: CalKind; label: string; /** created by the current user: its ends can be dragged */ mine?: boolean }
 
 const H0 = 8, H1 = 24, PX_HOUR = 40;

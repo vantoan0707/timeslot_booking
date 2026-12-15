@@ -1,4 +1,5 @@
-export interface Slot { id: number; start: number; end: number; by: "admin" | "guest"; accepted: boolean; declined: boolean; comment: string | null }
+export interface Details { place: string; activity: string; note: string }
+export interface Slot { id: number; start: number; end: number; by: "admin" | "guest" | "busy" | "gbusy"; accepted: boolean; declined: boolean; comment: string | null; place: string | null; activity: string | null; note: string | null }
 export interface EventData {
   id: string; title: string; location: string | null; organizerName: string;
   guestName: string | null; finalizedSlotId: number | null; slots: Slot[];
@@ -42,6 +43,10 @@ export const api = {
   checkGuest: (id: string, pid: string) => rpc<{ valid: boolean }>("check_guest", { p_id: id, p_pid: pid }),
   addSlot: (id: string, start: number, end: number, a: Auth) =>
     rpc("add_slot", { p_id: id, p_start: start, p_end: end, ...who(a) }),
+  addBusy: (id: string, start: number, end: number, a: Auth) =>
+    rpc("add_busy", { p_id: id, p_start: start, p_end: end, ...who(a) }),
+  setDetails: (id: string, sid: number, d: Details, a: Auth) =>
+    rpc("set_slot_details", { p_id: id, p_sid: sid, p_place: d.place, p_activity: d.activity, p_note: d.note, p_token: a.token }),
   updateSlot: (id: string, sid: number, start: number, end: number, a: Auth) =>
     rpc("update_slot", { p_id: id, p_sid: sid, p_start: start, p_end: end, ...who(a) }),
   deleteSlot: (id: string, sid: number, a: Auth) => rpc("delete_slot", { p_id: id, p_sid: sid, ...who(a) }),

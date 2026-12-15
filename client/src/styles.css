@@ -253,3 +253,23 @@ form.card.invite p { border-left: 0; padding-left: 0; }
 .muted { color: var(--muted); }
 .error { color: #d6204f; }
 @media (max-width: 600px) { .hero h1 { font-size: 34px; } .hero { padding: 40px 18px 32px; } .invite-box { padding: 36px 18px 28px; } .invite-box p:first-of-type { font-size: 20px; } }
+.dialog .said { margin: 8px 0 0; padding: 10px 14px; background: var(--butter); border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+
+/* ---- Busy time ---- */
+.blk.busy { background: repeating-linear-gradient(135deg, #b9a8c9, #b9a8c9 6px, #a794ba 6px, #a794ba 12px); }
+.legend .k.busy { background: repeating-linear-gradient(135deg, #b9a8c9, #b9a8c9 3px, #a794ba 3px, #a794ba 6px); }
+.modes { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.blk.gbusy { background: repeating-linear-gradient(135deg, #f0a9b8, #f0a9b8 6px, #e48fa2 6px, #e48fa2 12px); }
+.legend .k.gbusy { background: repeating-linear-gradient(135deg, #f0a9b8, #f0a9b8 3px, #e48fa2 3px, #e48fa2 6px); }
+
+/* ---- Slot details ---- */
+.facts { width: 100%; margin: 8px 0 0; padding: 12px 16px; background: var(--mint); border-radius: 18px; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+.facts dt { font-weight: 800; white-space: nowrap; } .facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.comment.details { background: var(--mint); border-radius: 18px; padding: 14px; text-align: left; }
+.comment.details input, .comment.details textarea { width: 100%; background: #fff; }
+
+/* ---- Slot details ---- */
+.facts { width: 100%; margin: 8px 0 0; padding: 12px 16px; background: var(--mint); border-radius: 18px; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+.facts dt { font-weight: 800; white-space: nowrap; } .facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.comment.details { background: var(--mint); border-radius: 18px; padding: 14px; text-align: left; }
+.comment.details input, .comment.details textarea { width: 100%; background: #fff; }

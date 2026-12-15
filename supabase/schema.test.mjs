@@ -123,4 +123,37 @@ test("create, propose, respond, resize, finalize", async () => {
   ev = await rpc("get_event", id);
   assert.deepEqual([ev.guestName, ev.finalizedSlotId], [null, null]);
   assert.deepEqual(ev.slots.map((s) => [s.by, s.accepted, s.comment]), [["admin", false, null], ["admin", false, null]]);
+
+  // busy time: only the organizer sets it; nobody can propose over it
+  const bz = (await rpc("add_busy", id, t0 + 30 * H, t0 + 32 * H, tok, null)).id;
+  await assert.rejects(rpc("add_busy", id, t0 + 30 * H, t0 + 32 * H, null, null), /tham gia|người tạo/);
+  await assert.rejects(rpc("add_busy", id, t0 + 31 * H, t0 + 33 * H, tok, null), /Trùng/);
+  await assert.rejects(rpc("add_slot", id, t0 + 31 * H, t0 + 33 * H, tok, null), /bận/);
+  await rpc("join_event", id, "Mai Linh", "coa");
+  const pid2 = (await rpc("join_event", id, "Mai Linh", "coa")).participantId;
+  await assert.rejects(rpc("add_slot", id, t0 + 31 * H, t0 + 33 * H, null, pid2), /bận/);
+  await assert.rejects(rpc("add_busy", id, t0, t0 + H, tok, null), /xoá nó/);
+  await assert.rejects(rpc("delete_slot", id, bz, null, pid2), /mới xoá/);
+  await assert.rejects(rpc("finalize_slot", id, bz, tok, null), /giờ bận/);
+  await rpc("update_slot", id, bz, t0 + 30 * H, t0 + 31 * H, tok, null);
+  await rpc("delete_slot", id, bz, tok, null);
+
+  // the guest's own busy time: blocks proposals, only she can remove it, a reset clears it
+  const gb = (await rpc("add_busy", id, t0 + 34 * H, t0 + 36 * H, null, pid2)).id;
+  await assert.rejects(rpc("add_slot", id, t0 + 35 * H, t0 + 37 * H, null, pid2), /bận/);
+  await assert.rejects(rpc("add_busy", id, t0 + 35 * H, t0 + 37 * H, null, pid2), /Trùng/);
+  await assert.rejects(rpc("delete_slot", id, gb, tok, null), /mới xoá/);
+  await assert.rejects(rpc("finalize_slot", id, gb, tok, null), /giờ bận/);
+  await rpc("reset_guest", id, tok);
+  assert.ok(!(await rpc("get_event", id)).slots.some((x) => x.by === "gbusy"));
+
+  // details: organizer only, on its own proposals
+  const ds = (await rpc("get_event", id)).slots.find((x) => x.by === "admin").id;
+  await rpc("set_slot_details", id, ds, " Quán A ", "Ăn tối", "Mang ô", tok);
+  const sd = (await rpc("get_event", id)).slots.find((x) => x.id === ds);
+  assert.deepEqual([sd.place, sd.activity, sd.note], ["Quán A", "Ăn tối", "Mang ô"]);
+  const pid3 = (await rpc("join_event", id, "Mai Linh", "coa")).participantId;
+  await assert.rejects(rpc("set_slot_details", id, ds, "x", "y", "z", pid3), /tham gia|người tạo/);
+  await rpc("set_slot_details", id, ds, "", "", "", tok);
+  assert.equal((await rpc("get_event", id)).slots.find((x) => x.id === ds).place, null);
 });
